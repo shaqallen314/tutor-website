@@ -111,6 +111,8 @@ const exitPracticeBtn = document.getElementById('exit-practice-btn');
 
 let currentPracticeTopic = "";  // 紀錄目前修練的單元
 let currentPracticeAnswer = ""; // 紀錄當下題目的正確答案
+let currentPracticeChoiceAnswer = null; // 紀錄正確的圖形選項 key
+let selectedPracticeChoice = null;      // 紀錄學生目前點選的圖形 key
 
 // 🌟 閃字卡狀態紀錄變數
 let allFlashcardDecks = {}; // 存放解析後的所有字卡組
@@ -1879,6 +1881,27 @@ function renderMixedMath(text) {
     });
 }
 
+// ➕ 輔助函式 4：將係數陣列 (高次到常數) 轉為標準多項式字串，例如 [1, -2, 0, 5] -> "x^3 - 2x^2 + 5"
+function formatPoly(coeffs) {
+    const deg = coeffs.length - 1;
+    let str = "";
+    coeffs.forEach((c, i) => {
+        if (c === 0) return;
+        const p = deg - i;
+        const absC = Math.abs(c);
+        const sign = c > 0 ? (str === "" ? "" : " + ") : (str === "" ? "-" : " - ");
+        
+        if (p === 0) {
+            str += `${sign}${absC}`;
+        } else if (p === 1) {
+            str += `${sign}${absC === 1 ? "" : absC}x`;
+        } else {
+            str += `${sign}${absC === 1 ? "" : absC}x^${p}`;
+        }
+    });
+    return str || "0";
+}
+
 // 🎯 題型產生器物件庫 (隨機產生數字與標準答案)
 const questionGenerators = {
     'linear-equation': () => {
@@ -1985,30 +2008,199 @@ const questionGenerators = {
             hint: "請直接輸入最小值的整數。"
         };
     },
+    // 6. 多項式求餘式 (隨機出題：因式分解一次餘式 / 長除法一次餘式 / 假設餘式法二次餘式 / 泰勒展開一次餘式)
     'polynomial-remainder': () => {
-        const A = Math.floor(Math.random() * 4) + 1; 
-        const B = Math.floor(Math.random() * 9) - 4;
+        const subType = Math.floor(Math.random() * 4); // 0, 1, 2, 3 隨機抽一種題型
+
+        // 【題型 A】已知 f(α)=r1, f(β)=r2，求除以展開二次式的餘式 ax + b
+        if (subType === 0) {
+            let alpha, beta;
+            do {
+                alpha = Math.floor(Math.random() * 9) - 4; // -4 ~ 4
+                beta = Math.floor(Math.random() * 9) - 4;
+            } while (alpha === beta || Math.abs(alpha - beta) > 4);
+
+            const r1 = Math.floor(Math.random() * 17) - 8;
+            const r2 = Math.floor(Math.random() * 17) - 8;
+
+            const den = alpha - beta;
+            const aStr = getFractionStr(r1 - r2, den);
+            const bStr = getFractionStr(r2 * alpha - r1 * beta, den);
+
+            const div1 = formatPoly([1, -alpha]);
+            const div2 = formatPoly([1, -beta]);
+            const quadDiv = formatPoly([1, -(alpha + beta), alpha * beta]);
+
+            return {
+                question: `已知多項式 $f(x)$ 除以 $${div1}$ 的餘式為 $${r1}$，除以 $${div2}$ 的餘式為 $${r2}$，求 $f(x)$ 除以 $${quadDiv}$ 的餘式。`,
+                template: "餘式 = {} $x$ + {}",
+                answer: [aStr, bStr],
+                hint: "若係數為 0 請填 0，負數請直接填負號，分數請化為最簡並用 / 表示 (例如: -3/2)。"
+            };
+        }
+
+        // 【題型 B】給定三次多項式，除以二次式 (dx^2 + px + q) 求一次餘式 ax + b
+        if (subType === 1) {
+            const A = Math.floor(Math.random() * 4) + 1;
+            const B = Math.floor(Math.random() * 11) - 5;
+            const C = Math.floor(Math.random() * 11) - 5;
+            const D = Math.floor(Math.random() * 11) - 5;
+
+            const d = Math.floor(Math.random() * 2) + 1;
+            let p, q;
+            do {
+                p = Math.floor(Math.random() * 7) - 3;
+                q = Math.floor(Math.random() * 7) - 3;
+            } while (p === 0 && q === 0);
+
+            const den = d * d;
+            const aNum = (C * d - A * q) * d - (B * d - A * p) * p;
+            const bNum = D * d * d - (B * d - A * p) * q;
+
+            const aStr = getFractionStr(aNum, den);
+            const bStr = getFractionStr(bNum, den);
+
+            const polyStr = formatPoly([A, B, C, D]);
+            const divStr = formatPoly([d, p, q]);
+
+            return {
+                question: `已知多項式 $f(x) = ${polyStr}$，求 $f(x)$ 除以 $${divStr}$ 的餘式。`,
+                template: "餘式 = {} $x$ + {}",
+                answer: [aStr, bStr],
+                hint: "請用長除法或降次法求解。若係數為 0 請填 0，分數請化為最簡並用 / 表示。"
+            };
+        }
+
+        // 【題型 C】假設餘式法：除以二次式餘 mx+n，除以一次式餘 r，求除以三次乘積的二次餘式 ax^2 + bx + c
+        if (subType === 2) {
+            let p, q, k, D;
+            do {
+                p = Math.floor(Math.random() * 5) - 2;
+                q = Math.floor(Math.random() * 5) - 2;
+                k = Math.floor(Math.random() * 5) - 2;
+                D = k * k + p * k + q;
+            } while (D === 0 || Math.abs(D) > 4 || (p === 0 && q === 0));
+
+            let m = Math.floor(Math.random() * 7) - 3;
+            if (m === 0) m = 2;
+            const n = Math.floor(Math.random() * 9) - 4;
+
+            let r;
+            do {
+                r = Math.floor(Math.random() * 17) - 8;
+            } while (r === m * k + n);
+
+            const tNum = r - (m * k + n);
+            const aStr = getFractionStr(tNum, D);
+            const bStr = getFractionStr(tNum * p + m * D, D);
+            const cStr = getFractionStr(tNum * q + n * D, D);
+
+            const quadStr = formatPoly([1, p, q]);
+            const rem1Str = formatPoly([m, n]);
+            const linStr = formatPoly([1, -k]);
+
+            return {
+                question: `已知多項式 $f(x)$ 除以 $${quadStr}$ 的餘式為 $${rem1Str}$，且除以 $${linStr}$ 的餘式為 $${r}$，求 $f(x)$ 除以 $(${quadStr})(${linStr})$ 的餘式。`,
+                template: "餘式 = {} $x^2$ + {} $x$ + {}",
+                answer: [aStr, bStr, cStr],
+                hint: "提示：可設餘式為 a(二次除式) + (一次餘式)。若係數為 0 請填 0，分數請用 / 表示。"
+            };
+        }
+
+        // 【題型 D】泰勒展開型：給定四次多項式 f(x)，求除以 (x - k)^2 的一次餘式 ax + b
+        const A = Math.floor(Math.random() * 2) + 1;     // 1 ~ 2 (避免高次計算數字過大)
+        const B = Math.floor(Math.random() * 9) - 4;     // -4 ~ 4
         const C = Math.floor(Math.random() * 9) - 4;
         const D = Math.floor(Math.random() * 9) - 4;
-        const a = Math.floor(Math.random() * 2) + 1; 
-        let b = Math.floor(Math.random() * 7) - 3; 
-        if (b === 0) b = 1;
+        const E = Math.floor(Math.random() * 9) - 4;
 
-        const num = A * Math.pow(b, 3) + B * Math.pow(b, 2) * a + C * b * Math.pow(a, 2) + D * Math.pow(a, 3);
-        const den = Math.pow(a, 3);
+        const kPool = [-2, -1, 1, 2];
+        const k = kPool[Math.floor(Math.random() * kPool.length)];
 
-        let polyStr = `${A === 1 ? '' : A}x^3`;
-        if (B > 0) polyStr += ` + ${B === 1 ? '' : B}x^2`; else if (B < 0) polyStr += ` - ${Math.abs(B) === 1 ? '' : Math.abs(B)}x^2`;
-        if (C > 0) polyStr += ` + ${C === 1 ? '' : C}x`; else if (C < 0) polyStr += ` - ${Math.abs(C) === 1 ? '' : Math.abs(C)}x`;
-        if (D > 0) polyStr += ` + ${D}`; else if (D < 0) polyStr += ` - ${Math.abs(D)}`;
+        // 餘式 R(x) = f'(k)(x - k) + f(k) = f'(k)x + (f(k) - k * f'(k))
+        const fk = A * Math.pow(k, 4) + B * Math.pow(k, 3) + C * Math.pow(k, 2) + D * k + E;
+        const fPrimeK = 4 * A * Math.pow(k, 3) + 3 * B * Math.pow(k, 2) + 2 * C * k + D;
 
-        let divisorStr = a === 1 ? (b > 0 ? `x - ${b}` : `x + ${Math.abs(b)}`) : (b > 0 ? `${a}x - ${b}` : `${a}x + ${Math.abs(b)}`);
+        const a = fPrimeK;
+        const b = fk - k * fPrimeK;
+
+        const polyStr = formatPoly([A, B, C, D, E]);
+        const linStr = formatPoly([1, -k]);
 
         return {
-            question: `已知多項式 $f(x) = ${polyStr}$，求 $f(x)$ 除以 $${divisorStr}$ 的餘式。`,
-            template: "餘式 = {}",
-            answer: [getFractionStr(num, den)],
-            hint: "分數請化為最簡並用 / 表示 (例如: -5/8)。"
+            question: `已知多項式 $f(x) = ${polyStr}$，求 $f(x)$ 除以 $(${linStr})^2$ 的餘式。`,
+            template: "餘式 = {} $x$ + {}",
+            answer: [a.toString(), b.toString()],
+            hint: "提示：可用連續綜合除法求餘式，並化簡為 ax + b 形式。若係數為 0 請填 0。"
+        };
+    },
+    // 7. 三次函數：給一般式，求對稱點 (h, k) 與 6 種函數形狀
+    'cubic-function': () => {
+        // 先隨機抽 6 種形狀之一，確保 p = 0 也有均等出現機率
+        const shapes = [
+            { key: 'a+_p+', aSign: 1,  pSign: 1  },
+            { key: 'a+_p0', aSign: 1,  pSign: 0  },
+            { key: 'a+_p-', aSign: 1,  pSign: -1 },
+            { key: 'a-_p-', aSign: -1, pSign: -1 },
+            { key: 'a-_p0', aSign: -1, pSign: 0  },
+            { key: 'a-_p+', aSign: -1, pSign: 1  }
+        ];
+        const picked = shapes[Math.floor(Math.random() * shapes.length)];
+
+        // 從標準式 f(x) = a(x - h)^3 + p(x - h) + k 反推整數係數一般式
+        const a = picked.aSign * (Math.floor(Math.random() * 2) + 1); // ±1 或 ±2
+        const h = Math.floor(Math.random() * 7) - 3;                  // -3 ~ 3
+        const k = Math.floor(Math.random() * 11) - 5;                 // -5 ~ 5
+        const pMag = Math.floor(Math.random() * 5) + 1;               // 1 ~ 5
+        const p = picked.pSign * pMag;
+
+        // 展開為 ax^3 + bx^2 + cx + d
+        const b = -3 * a * h;
+        const c = 3 * a * h * h + p;
+        const d = -a * h * h * h - p * h + k;
+
+        const polyStr = formatPoly([a, b, c, d]);
+
+        const choices = [
+            {
+                value: 'a+_p+',
+                label: '嚴格遞增 (無水平切線)',
+                svg: `<svg width="80" height="56" viewBox="0 0 80 56"><path d="M 14 50 C 26 42, 32 34, 40 28 C 48 22, 54 14, 66 6" fill="none" stroke="#2c3e50" stroke-width="2.5" stroke-linecap="round"/><circle cx="40" cy="28" r="3" fill="#e74c3c"/></svg>`
+            },
+            {
+                value: 'a+_p0',
+                label: '嚴格遞增 (有水平切線)',
+                svg: `<svg width="80" height="56" viewBox="0 0 80 56"><line x1="22" y1="28" x2="58" y2="28" stroke="#95a5a6" stroke-width="1.5" stroke-dasharray="3,3"/><path d="M 14 50 C 22 30, 30 28, 40 28 C 50 28, 58 26, 66 6" fill="none" stroke="#2c3e50" stroke-width="2.5" stroke-linecap="round"/><circle cx="40" cy="28" r="3" fill="#e74c3c"/></svg>`
+            },
+            {
+                value: 'a+_p-',
+                label: '先增後減再增 (有極值)',
+                svg: `<svg width="80" height="56" viewBox="0 0 80 56"><path d="M 10 50 C 20 8, 30 10, 40 28 C 50 46, 60 48, 70 6" fill="none" stroke="#2c3e50" stroke-width="2.5" stroke-linecap="round"/><circle cx="40" cy="28" r="3" fill="#e74c3c"/></svg>`
+            },
+            {
+                value: 'a-_p-',
+                label: '嚴格遞減 (無水平切線)',
+                svg: `<svg width="80" height="56" viewBox="0 0 80 56"><path d="M 14 6 C 26 14, 32 22, 40 28 C 48 34, 54 42, 66 50" fill="none" stroke="#2c3e50" stroke-width="2.5" stroke-linecap="round"/><circle cx="40" cy="28" r="3" fill="#e74c3c"/></svg>`
+            },
+            {
+                value: 'a-_p0',
+                label: '嚴格遞減 (有水平切線)',
+                svg: `<svg width="80" height="56" viewBox="0 0 80 56"><line x1="22" y1="28" x2="58" y2="28" stroke="#95a5a6" stroke-width="1.5" stroke-dasharray="3,3"/><path d="M 14 6 C 22 26, 30 28, 40 28 C 50 28, 58 30, 66 50" fill="none" stroke="#2c3e50" stroke-width="2.5" stroke-linecap="round"/><circle cx="40" cy="28" r="3" fill="#e74c3c"/></svg>`
+            },
+            {
+                value: 'a-_p+',
+                label: '先減後增再減 (有極值)',
+                svg: `<svg width="80" height="56" viewBox="0 0 80 56"><path d="M 10 6 C 20 48, 30 46, 40 28 C 50 10, 60 8, 70 50" fill="none" stroke="#2c3e50" stroke-width="2.5" stroke-linecap="round"/><circle cx="40" cy="28" r="3" fill="#e74c3c"/></svg>`
+            }
+        ];
+
+        return {
+            question: `已知三次函數 $f(x) = ${polyStr}$，請回答其對稱點座標，並選出正確的函數圖形形狀。`,
+            template: "對稱點 ( {}, {} )",
+            answer: [h.toString(), k.toString()],
+            choices: choices,
+            choiceAnswer: picked.key,
+            hint: "請先化為標準式 a(x-h)³ + p(x-h) + k，再依 a 與 p 的正負選出圖形。"
         };
     }
 };
@@ -2020,7 +2212,8 @@ const topicNames = {
     'quadratic-build': "二次函數：求方程式",
     'abs-inequality': "絕對值不等式",
     'am-gm-inequality': "算幾不等式",
-    'polynomial-remainder': "多項式求餘式"
+    'polynomial-remainder': "多項式求餘式",
+    'cubic-function': "三次函數：對稱點與形狀"
 };
 
 // 🎮 事件：點擊單元按鈕，進入練功房
@@ -2039,41 +2232,73 @@ if (basicSkillsSelection) {
 }
 
 // 🧠 核心：產生新題目並渲染骨幹
+// 🧠 核心：產生新題目並渲染骨幹與選項按鈕
 function generateNewQuestion() {
     practiceSubmitBtn.style.display = "inline-block";
     practiceFeedbackArea.style.display = "none";
     
     const qData = questionGenerators[currentPracticeTopic]();
-    currentPracticeAnswer = qData.answer; // 現在這是一個陣列 (例如 ["2", "-3", "4"])
+    currentPracticeAnswer = qData.answer;
+    currentPracticeChoiceAnswer = qData.choiceAnswer || null;
+    selectedPracticeChoice = null;
     
-    // 1. 渲染題目 (解決金錢符號問題)
+    // 1. 渲染題目
     practiceQuestionDisplay.innerHTML = renderMixedMath(qData.question);
     
-    // 2. 顯示提示字 (移到輸入框上方)
+    // 2. 顯示提示字
     document.getElementById('practice-hint-text').innerText = "💡 " + (qData.hint || "請填寫答案");
     
-    // 3. 渲染骨幹填空 (把 {} 換成 input，並同時渲染骨幹裡的數學符號)
+    // 3. 渲染骨幹填空
     const container = document.getElementById('practice-answer-container');
+    let html = "";
     if (qData.template) {
         let renderedTemplate = renderMixedMath(qData.template);
-        container.innerHTML = renderedTemplate.replace(/\{\}/g, `<input type="text" class="practice-sk-input" style="width: 70px; padding: 10px; text-align: center; border: 2px solid #bdc3c7; border-radius: 8px; font-size: 18px; outline: none; margin: 0 5px;">`);
+        html += `<div style="width: 100%; display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px;">` +
+                renderedTemplate.replace(/\{\}/g, `<input type="text" class="practice-sk-input" style="width: 70px; padding: 10px; text-align: center; border: 2px solid #bdc3c7; border-radius: 8px; font-size: 18px; outline: none; margin: 0 5px;">`) +
+                `</div>`;
     }
 
-    // 自動聚焦第一個填空框
+    // 4. 若該題有圖形選擇題，渲染六選一按鈕
+    if (qData.choices && qData.choices.length > 0) {
+        html += `<div class="practice-choice-grid">`;
+        qData.choices.forEach(ch => {
+            html += `
+                <button type="button" class="practice-choice-btn" data-value="${ch.value}">
+                    ${ch.svg}
+                    <span class="practice-choice-label">${ch.label}</span>
+                </button>
+            `;
+        });
+        html += `</div>`;
+    }
+
+    container.innerHTML = html;
+
+    // 綁定選擇按鈕點擊事件
+    container.querySelectorAll('.practice-choice-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            container.querySelectorAll('.practice-choice-btn').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            selectedPracticeChoice = btn.getAttribute('data-value');
+        });
+    });
+
     const firstInput = container.querySelector('.practice-sk-input');
     if (firstInput) firstInput.focus();
 }
 
-// 🎯 事件：送出答案驗證 (支援多個空格)
+// 🎯 事件：送出答案驗證 (支援多個空格 + 圖形選擇題)
 if (practiceSubmitBtn) {
     practiceSubmitBtn.addEventListener('click', () => {
         const inputs = document.querySelectorAll('.practice-sk-input');
-        // 收集所有學生的輸入值，並清掉空白
         const userAnswers = Array.from(inputs).map(inp => inp.value.replace(/\s+/g, ""));
         
-        // 檢查是不是還有空格沒填
         if (userAnswers.some(ans => ans === "")) {
             alert("還有空格尚未填寫喔！");
+            return;
+        }
+        if (currentPracticeChoiceAnswer && !selectedPracticeChoice) {
+            alert("請選擇一個函數圖形形狀！");
             return;
         }
         
@@ -2081,31 +2306,47 @@ if (practiceSubmitBtn) {
         practiceFeedbackArea.style.display = "block";
         inputs.forEach(inp => inp.disabled = true);
         
-        // 逐一比對答案陣列
-        let isCorrect = true;
+        // 檢查填空題
+        let isInputsCorrect = true;
         for (let i = 0; i < userAnswers.length; i++) {
             if (userAnswers[i] !== currentPracticeAnswer[i]) {
-                isCorrect = false;
+                isInputsCorrect = false;
                 break;
             }
         }
+
+        // 檢查圖形選擇題
+        const isChoiceCorrect = !currentPracticeChoiceAnswer || (selectedPracticeChoice === currentPracticeChoiceAnswer);
+        const isAllCorrect = isInputsCorrect && isChoiceCorrect;
+
+        // 標記按鈕對錯狀態
+        const choiceBtns = document.querySelectorAll('.practice-choice-btn');
+        choiceBtns.forEach(btn => {
+            btn.disabled = true;
+            const val = btn.getAttribute('data-value');
+            if (val === currentPracticeChoiceAnswer) btn.classList.add('correct');
+            else if (val === selectedPracticeChoice && !isChoiceCorrect) btn.classList.add('wrong');
+        });
         
-        if (isCorrect) {
+        if (isAllCorrect) {
             inputs.forEach(inp => { inp.style.borderColor = "#27ae60"; inp.style.backgroundColor = "#eafaf1"; });
             practiceFeedbackArea.style.backgroundColor = "#e8f8f5";
             practiceFeedbackText.style.color = "#27ae60";
-            practiceFeedbackText.innerText = "✅ 正確！太棒了！";
+            practiceFeedbackText.innerText = "✅ 完全正確！太棒了！";
         } else {
-            inputs.forEach(inp => { inp.style.borderColor = "#e74c3c"; inp.style.backgroundColor = "#fdedec"; });
+            inputs.forEach((inp, idx) => {
+                const ok = userAnswers[idx] === currentPracticeAnswer[idx];
+                inp.style.borderColor = ok ? "#27ae60" : "#e74c3c";
+                inp.style.backgroundColor = ok ? "#eafaf1" : "#fdedec";
+            });
             practiceFeedbackArea.style.backgroundColor = "#fadbd8";
             practiceFeedbackText.style.color = "#c0392b";
-            // 將陣列格式的正確答案轉為閱讀友善的字串
             const correctStr = currentPracticeAnswer.join(" , ");
-            practiceFeedbackText.innerHTML = `❌ 答錯囉！<br><span style="font-size:16px; font-weight:normal; color:#7f8c8d; display:block; margin-top:10px;">這題的正確數值依序是：${correctStr}</span>`;
+            const extraNote = currentPracticeChoiceAnswer ? "（正確圖形已用綠色框標示）" : "";
+            practiceFeedbackText.innerHTML = `❌ 答錯囉！<br><span style="font-size:16px; font-weight:normal; color:#7f8c8d; display:block; margin-top:10px;">正確數值依序是：${correctStr} ${extraNote}</span>`;
         }
     });
     
-    // 支援在任一填空框按下 Enter 鍵送出
     document.getElementById('practice-answer-container').addEventListener('keypress', (e) => {
         if (e.key === 'Enter') {
             practiceSubmitBtn.click();
