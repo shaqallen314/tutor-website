@@ -3,7 +3,7 @@
 // ==========================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
 import { getAuth, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
-import { getFirestore, collection, addDoc, serverTimestamp, getDocs, query, where, updateDoc, doc, deleteDoc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+import { getFirestore, collection, addDoc, serverTimestamp, getDocs, query, where, updateDoc, doc, deleteDoc, getDoc, setDoc, increment } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
 // ==========================================
 // 2. 系統設定參數 (Firebase & Cloudinary)
@@ -69,6 +69,7 @@ const publishImgBtn = document.querySelector('#upload-img-section .primary-btn')
 const adminHistoryArea = document.getElementById('admin-history-area');
 const adminHistoryList = document.getElementById('admin-history-list');
 
+
 // 學生區元素
 const studentPanel = document.getElementById('student-panel');
 const sectionTitle = document.getElementById('section-title');
@@ -108,11 +109,17 @@ const practiceFeedbackArea = document.getElementById('practice-feedback-area');
 const practiceFeedbackText = document.getElementById('practice-feedback-text');
 const practiceNextBtn = document.getElementById('practice-next-btn');
 const exitPracticeBtn = document.getElementById('exit-practice-btn');
+const adminBasicSkillsReportArea = document.getElementById('admin-basic-skills-report-area');
+const adminBasicSkillsDate = document.getElementById('admin-basic-skills-date');
+const adminBasicSkillsReportContent = document.getElementById('admin-basic-skills-report-content');
 
 let currentPracticeTopic = "";  // 紀錄目前修練的單元
 let currentPracticeAnswer = ""; // 紀錄當下題目的正確答案
 let currentPracticeChoiceAnswer = null; // 紀錄正確的圖形選項 key
 let selectedPracticeChoice = null;      // 紀錄學生目前點選的圖形 key
+let activePracticeInput = null; // 紀錄目前游標所在的填空框
+let studentTodayTotal = 0;   // 學生今日總練習題數
+let studentTodayCorrect = 0; // 學生今日總答對題數
 
 // 🌟 閃字卡狀態紀錄變數
 let allFlashcardDecks = {}; // 存放解析後的所有字卡組
@@ -228,10 +235,12 @@ document.querySelectorAll('.sidebar-item').forEach(item => {
             }
             
             // 老師端先全部隱藏
+            // 老師端先全部隱藏
             adminSubjectArea.style.display = 'none';
             adminUploadArea.style.display = 'none'; 
             adminHistoryArea.style.display = 'none';
             if (adminFlashcardReportArea) adminFlashcardReportArea.style.display = 'none';
+            if (adminBasicSkillsReportArea) adminBasicSkillsReportArea.style.display = 'none'; // ➕ 新增
 
             if (currentType === "閃字卡") {
                 if (selectedStudents.length > 1) {
@@ -241,6 +250,16 @@ document.querySelectorAll('.sidebar-item').forEach(item => {
                 }
                 adminFlashcardReportArea.style.display = 'block';
                 if (typeof loadAdminFlashcardDropdown === "function") loadAdminFlashcardDropdown();
+            } else if (currentType === "基本功") {
+                // ➕ 新增：老師查看基本功紀錄
+                if (selectedStudents.length > 1) {
+                    alert("請「只選擇一位學生」來查看他的基本功練功紀錄！");
+                    sidebar.classList.remove('active');
+                    return;
+                }
+                adminBasicSkillsReportArea.style.display = 'block';
+                if (adminBasicSkillsDate) adminBasicSkillsDate.value = getLocalDateStr(); // 預設今日
+                loadAdminBasicSkillsReport();
             } else {
                 adminSubjectArea.style.display = 'block';
             }
@@ -1902,6 +1921,83 @@ function formatPoly(coeffs) {
     return str || "0";
 }
 
+// ➕ 輔助函式 5：安全計算含分數與根號的數學算式 (支援 2+3√5/5、2+3/√5、(10+3√5)/5 等寫法)
+function evalMathExpr(str) {
+    if (typeof str !== "string") return NaN;
+    let s = str.replace(/\s+/g, "").replace(/−/g, "-");
+    if (!s) return NaN;
+
+    // 將 √12 轉為 Math.sqrt(12)，將 √(12) 轉為 Math.sqrt(12)
+    s = s.replace(/√(\d+(\.\d+)?)/g, "Math.sqrt($1)");
+    s = s.replace(/√\(/g, "Math.sqrt(");
+
+    // 補上省略的乘號 (例如 2√5 -> 2*Math.sqrt(5)、2(3) -> 2*(3))
+    s = s.replace(/(\d|\))(?=Math\.sqrt|\()/g, "$1*");
+    s = s.replace(/(\))(?=\d)/g, "$1*");
+
+    // 白名單安全檢查：移除 Math.sqrt 後只能包含數字與四則運算符號
+    const checkOnly = s.replace(/Math\.sqrt/g, "");
+    if (!/^[0-9+\-*/().]+$/.test(checkOnly)) return NaN;
+
+    try {
+        const val = Function('"use strict"; return (' + s + ')')();
+        return (typeof val === "number" && isFinite(val)) ? val : NaN;
+    } catch {
+        return NaN;
+    }
+}
+
+// ➕ 輔助函式 6：將 h + (num / √N2) 化簡為有理化標準字串 (供顯示解答用)
+function formatRootCoord(h, num, N2) {
+    if (num === 0) return h.toString();
+
+    // 將 √N2 化簡為 s√m
+    let s = 1, m = N2;
+    for (let i = 2; i * i <= m; i++) {
+        while (m % (i * i) === 0) {
+            s *= i;
+            m /= (i * i);
+        }
+    }
+
+    // 若 m === 1，代表開根號為整數，直接回傳分數
+    if (m === 1) {
+        return getFractionStr(h * s + num, s);
+    }
+
+    // 有理化：num / (s√m) = (num * s)√m / N2
+    const gcd = (x, y) => y === 0 ? Math.abs(x) : gcd(y, x % y);
+    let top = num * s;
+    let bot = N2;
+    const g = gcd(Math.abs(top), bot);
+    top /= g;
+    bot /= g;
+
+    const sign = top > 0 ? (h === 0 ? "" : "+") : "-";
+    const absTop = Math.abs(top);
+    const rootPart = `${absTop === 1 ? "" : absTop}√${m}${bot === 1 ? "" : "/" + bot}`;
+    return h === 0 ? `${sign}${rootPart}` : `${h}${sign}${rootPart}`;
+}
+
+// ➕ 輔助函式 7：將標準答案字串轉為 KaTeX HTML (自動處理分數與根號，保留中文)
+function answerToKaTeX(ansStr) {
+    if (!ansStr) return "";
+    // 若包含中文字 (例如 "上"、"下")，直接回傳純文字
+    if (/[\u4e00-\u9fa5]/.test(ansStr)) return ansStr;
+
+    let latex = ansStr
+        // 將 "3√5/5"、"√5/5"、"3/2" 等轉為 \frac{分子}{分母}
+        .replace(/(\d*√\d+|\d+)\/(\d+)/g, "\\frac{$1}{$2}")
+        // 將 "√5" 轉為 \sqrt{5}
+        .replace(/√(\d+)/g, "\\sqrt{$1}");
+
+    try {
+        return katex.renderToString(latex, { throwOnError: false });
+    } catch {
+        return ansStr;
+    }
+}
+
 // 🎯 題型產生器物件庫 (隨機產生數字與標準答案)
 const questionGenerators = {
     'linear-equation': () => {
@@ -2202,9 +2298,60 @@ const questionGenerators = {
             choiceAnswer: picked.key,
             hint: "請先化為標準式 a(x-h)³ + p(x-h) + k，再依 a 與 p 的正負選出圖形。"
         };
+    },
+    // 8. 圓與直線：求圓上與直線相距最近或最遠的點 (不限畢氏數，涵蓋相離/相切/相割)
+    // 8. 圓與直線：求圓上與直線相距最近或最遠的點座標及距離 (涵蓋相離/相切/相割)
+    'circle-line-extrema': () => {
+        const gcd = (x, y) => y === 0 ? Math.abs(x) : gcd(y, x % y);
+
+        let a = Math.floor(Math.random() * 5) + 1;
+        let b = (Math.floor(Math.random() * 5) + 1) * (Math.random() < 0.5 ? 1 : -1);
+        const g = gcd(a, Math.abs(b));
+        a /= g;
+        b /= g;
+
+        const h = Math.floor(Math.random() * 9) - 4;
+        const k = Math.floor(Math.random() * 9) - 4;
+        const r = Math.floor(Math.random() * 5) + 1;
+        const N2 = a * a + b * b;
+
+        let c, S;
+        do {
+            c = Math.floor(Math.random() * 31) - 15;
+            S = a * h + b * k + c;
+        } while (S === 0);
+
+        const sgnS = S > 0 ? 1 : -1;
+        const isIntersecting = (S * S) < (r * r * N2);
+
+        const isClosest = isIntersecting ? false : (Math.random() < 0.5);
+        const targetText = isClosest ? "最近" : "最遠";
+
+        const dir = isClosest ? -sgnS : sgnS;
+        const ansX = formatRootCoord(h, dir * r * a, N2);
+        const ansY = formatRootCoord(k, dir * r * b, N2);
+
+        // ➕ 新增：計算最近距離 (d - r) 或最遠距離 (d + r)
+        const ansDist = formatRootCoord(isClosest ? -r : r, Math.abs(S), N2);
+
+        const xPart = h === 0 ? "x^2" : (h > 0 ? `(x - ${h})^2` : `(x + ${Math.abs(h)})^2`);
+        const yPart = k === 0 ? "y^2" : (k > 0 ? `(y - ${k})^2` : `(y + ${Math.abs(k)})^2`);
+        const circleStr = `${xPart} + ${yPart} = ${r * r}`;
+
+        const aPart = a === 1 ? "x" : `${a}x`;
+        const bPart = b === 1 ? "+ y" : (b === -1 ? "- y" : (b > 0 ? `+ ${b}y` : `- ${Math.abs(b)}y`));
+        const cPart = c > 0 ? ` + ${c}` : (c < 0 ? ` - ${Math.abs(c)}` : "");
+        const lineStr = `${aPart} ${bPart}${cPart} = 0`;
+
+        return {
+            question: `已知圓 $C: ${circleStr}$ 與直線 $L: ${lineStr}$，求圓 $C$ 上與直線 $L$ 距離<strong>${targetText}</strong>的點座標，以及該<strong>${targetText}距離</strong>。`,
+            template: "點座標 ( {}, {} ) ，距離 = {}",
+            answer: [ansX, ansY, ansDist],
+            hint: "可用下方虛擬鍵盤輸入根號與分數 (例如: 2+3√5/5 或 3√5/5-2 皆可，相切最近距離為 0)。"
+        };
     }
 };
-// 單元名稱對照表
+
 // 單元名稱對照表 (對應按鈕 data-topic)
 const topicNames = {
     'linear-equation': "直線方程式：求一般式",
@@ -2213,7 +2360,8 @@ const topicNames = {
     'abs-inequality': "絕對值不等式",
     'am-gm-inequality': "算幾不等式",
     'polynomial-remainder': "多項式求餘式",
-    'cubic-function': "三次函數：對稱點與形狀"
+    'cubic-function': "三次函數：對稱點與形狀",
+    'circle-line-extrema': "圓與直線：求最近/最遠點"
 };
 
 // 🎮 事件：點擊單元按鈕，進入練功房
@@ -2227,6 +2375,7 @@ if (basicSkillsSelection) {
             basicSkillsPracticeRoom.style.display = 'block';
             
             generateNewQuestion(); // 進入立刻出題
+            loadStudentTodayBasicStats(); // ➕ 讀取今日累計題數與正確率
         });
     });
 }
@@ -2254,7 +2403,7 @@ function generateNewQuestion() {
     if (qData.template) {
         let renderedTemplate = renderMixedMath(qData.template);
         html += `<div style="width: 100%; display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px;">` +
-                renderedTemplate.replace(/\{\}/g, `<input type="text" class="practice-sk-input" style="width: 70px; padding: 10px; text-align: center; border: 2px solid #bdc3c7; border-radius: 8px; font-size: 18px; outline: none; margin: 0 5px;">`) +
+                renderedTemplate.replace(/\{\}/g, `<input type="text" class="practice-sk-input" style="width: 115px; padding: 10px; text-align: center; border: 2px solid #bdc3c7; border-radius: 8px; font-size: 18px; outline: none; margin: 0 5px;">`) +
                 `</div>`;
     }
 
@@ -2283,8 +2432,16 @@ function generateNewQuestion() {
         });
     });
 
-    const firstInput = container.querySelector('.practice-sk-input');
-    if (firstInput) firstInput.focus();
+    // 在 generateNewQuestion() 內，找到 .practice-sk-input 綁定焦點：
+    const allInputs = container.querySelectorAll('.practice-sk-input');
+    allInputs.forEach(inp => {
+        inp.style.width = "115px"; // 放寬以容納含根號的算式
+        inp.addEventListener('focus', () => { activePracticeInput = inp; });
+    });
+    if (allInputs.length > 0) {
+        activePracticeInput = allInputs[0];
+        allInputs[0].focus();
+    }
 }
 
 // 🎯 事件：送出答案驗證 (支援多個空格 + 圖形選擇題)
@@ -2305,11 +2462,21 @@ if (practiceSubmitBtn) {
         practiceSubmitBtn.style.display = "none";
         practiceFeedbackArea.style.display = "block";
         inputs.forEach(inp => inp.disabled = true);
-        
-        // 檢查填空題
+       
+        // 檢查填空題 (支援根號與分數的數值等價比對)
+        const isCellCorrect = (userStr, expectedStr) => {
+            if (userStr === expectedStr) return true;
+            const uVal = evalMathExpr(userStr);
+            const eVal = evalMathExpr(expectedStr);
+            if (!isNaN(uVal) && !isNaN(eVal)) {
+                return Math.abs(uVal - eVal) < 1e-4;
+            }
+            return false;
+        };
+
         let isInputsCorrect = true;
         for (let i = 0; i < userAnswers.length; i++) {
-            if (userAnswers[i] !== currentPracticeAnswer[i]) {
+            if (!isCellCorrect(userAnswers[i], currentPracticeAnswer[i])) {
                 isInputsCorrect = false;
                 break;
             }
@@ -2318,6 +2485,13 @@ if (practiceSubmitBtn) {
         // 檢查圖形選擇題
         const isChoiceCorrect = !currentPracticeChoiceAnswer || (selectedPracticeChoice === currentPracticeChoiceAnswer);
         const isAllCorrect = isInputsCorrect && isChoiceCorrect;
+        // ➕ 寫入該學生今日的基本功練習紀錄
+        recordBasicSkillAttempt(currentPracticeTopic, isAllCorrect);
+        recordBasicSkillAttempt(currentPracticeTopic, isAllCorrect);
+        // ➕ 即時更新右上角統計數字
+        studentTodayTotal++;
+        if (isAllCorrect) studentTodayCorrect++;
+        updateStudentTodayStatsUI();
 
         // 標記按鈕對錯狀態
         const choiceBtns = document.querySelectorAll('.practice-choice-btn');
@@ -2335,15 +2509,15 @@ if (practiceSubmitBtn) {
             practiceFeedbackText.innerText = "✅ 完全正確！太棒了！";
         } else {
             inputs.forEach((inp, idx) => {
-                const ok = userAnswers[idx] === currentPracticeAnswer[idx];
+                const ok = isCellCorrect(userAnswers[idx], currentPracticeAnswer[idx]);
                 inp.style.borderColor = ok ? "#27ae60" : "#e74c3c";
                 inp.style.backgroundColor = ok ? "#eafaf1" : "#fdedec";
             });
             practiceFeedbackArea.style.backgroundColor = "#fadbd8";
             practiceFeedbackText.style.color = "#c0392b";
-            const correctStr = currentPracticeAnswer.join(" , ");
+            const correctHtml = currentPracticeAnswer.map(ans => answerToKaTeX(ans)).join(" , ");
             const extraNote = currentPracticeChoiceAnswer ? "（正確圖形已用綠色框標示）" : "";
-            practiceFeedbackText.innerHTML = `❌ 答錯囉！<br><span style="font-size:16px; font-weight:normal; color:#7f8c8d; display:block; margin-top:10px;">正確數值依序是：${correctStr} ${extraNote}</span>`;
+            practiceFeedbackText.innerHTML = `❌ 答錯囉！<br><span style="font-size:18px; font-weight:normal; color:#2c3e50; display:block; margin-top:12px;">正確數值依序是：${correctHtml} ${extraNote}</span>`;
         }
     });
     
@@ -2365,4 +2539,206 @@ if (exitPracticeBtn) {
         basicSkillsPracticeRoom.style.display = 'none';
         basicSkillsSelection.style.display = 'block';
     });
+}
+
+// ==========================================
+// 13-2. 基本功道場：學生紀錄寫入 & 老師後台報表
+// ==========================================
+
+// 取得本地日期字串 YYYY-MM-DD (避免 UTC 時差導致半夜跨日錯誤)
+function getLocalDateStr() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+// [學生端] 每次作答後自動累加至 Firestore
+async function recordBasicSkillAttempt(topicKey, isCorrect) {
+    // 若老師正在使用「模擬學生視角」測試題目，不寫入資料庫以免汙染學生真實成績
+    const exitSimBtn = document.getElementById('exit-simulation-btn');
+    //if (isAdmin || !currentLoggedInStudent || (exitSimBtn && exitSimBtn.style.display === 'block')) {
+    //    return;
+    //}
+
+    try {
+        const todayStr = getLocalDateStr();
+        const docId = `${currentLoggedInStudent}_${todayStr}`;
+        await setDoc(doc(db, "basic_skills_records", docId), {
+            student: currentLoggedInStudent,
+            date: todayStr,
+            lastUpdated: serverTimestamp(),
+            topics: {
+                [topicKey]: {
+                    total: increment(1),
+                    correct: increment(isCorrect ? 1 : 0)
+                }
+            }
+        }, { merge: true });
+    } catch (err) {
+        console.error("寫入基本功練習紀錄失敗：", err);
+    }
+}
+
+// [老師端] 讀取特定學生指定日期的練習紀錄
+async function loadAdminBasicSkillsReport() {
+    if (!adminSelectedStudent || !adminBasicSkillsReportContent) return;
+
+    const targetDate = (adminBasicSkillsDate && adminBasicSkillsDate.value) ? adminBasicSkillsDate.value : getLocalDateStr();
+    adminBasicSkillsReportContent.innerHTML = "<p style='color: #7f8c8d; text-align: center;'>🔄 正在讀取練習紀錄...</p>";
+
+    try {
+        const docId = `${adminSelectedStudent}_${targetDate}`;
+        const snap = await getDoc(doc(db, "basic_skills_records", docId));
+
+        if (!snap.exists() || !snap.data().topics) {
+            adminBasicSkillsReportContent.innerHTML = `<p style="color: #7f8c8d; text-align: center; margin: 10px 0;">📭 <strong>${adminSelectedStudent}</strong> 在 <strong>${targetDate}</strong> 還沒有基本功練習紀錄喔！</p>`;
+            return;
+        }
+
+        const data = snap.data();
+        const topics = data.topics;
+        const lastTime = data.lastUpdated ? new Date(data.lastUpdated.toMillis()).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : "未知";
+
+        let grandTotal = 0;
+        let grandCorrect = 0;
+        let rowsHtml = "";
+
+        Object.keys(topics).forEach(topicKey => {
+            const stat = topics[topicKey];
+            const total = stat.total || 0;
+            const correct = stat.correct || 0;
+            if (total === 0) return;
+
+            grandTotal += total;
+            grandCorrect += correct;
+
+            const rate = Math.round((correct / total) * 100);
+            const rateColor = rate >= 80 ? "#27ae60" : (rate >= 60 ? "#f39c12" : "#e74c3c");
+            const name = topicNames[topicKey] || topicKey;
+
+            rowsHtml += `
+                <tr style="border-bottom: 1px solid #ecf0f1;">
+                    <td style="padding: 12px 8px; font-weight: bold; color: #2c3e50;">${name}</td>
+                    <td style="padding: 12px 8px; text-align: center;">${total} 題</td>
+                    <td style="padding: 12px 8px; text-align: center; color: #27ae60; font-weight: bold;">${correct} 題</td>
+                    <td style="padding: 12px 8px; text-align: center; font-weight: bold; color: ${rateColor};">${rate}%</td>
+                </tr>
+            `;
+        });
+
+        const overallRate = grandTotal > 0 ? Math.round((grandCorrect / grandTotal) * 100) : 0;
+
+        adminBasicSkillsReportContent.innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px dashed #ccc;">
+                <div>
+                    <h4 style="margin: 0; color: #2c3e50;">🧑‍🎓 ${adminSelectedStudent}（${targetDate}）</h4>
+                    <span style="font-size: 12px; color: #7f8c8d;">最後練習時間：${lastTime}</span>
+                </div>
+                <div style="background: #fdf2e9; padding: 6px 14px; border-radius: 20px; font-size: 14px; font-weight: bold; color: #d35400;">
+                    當日總計：${grandTotal} 題｜總正確率：${overallRate}%
+                </div>
+            </div>
+            <div style="overflow-x: auto;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+                    <thead>
+                        <tr style="background: #f8f9fa; color: #7f8c8d; border-bottom: 2px solid #e0e0e0;">
+                            <th style="padding: 10px 8px; text-align: left;">練習單元</th>
+                            <th style="padding: 10px 8px; text-align: center;">練習題數</th>
+                            <th style="padding: 10px 8px; text-align: center;">答對題數</th>
+                            <th style="padding: 10px 8px; text-align: center;">正確率</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rowsHtml}
+                    </tbody>
+                </table>
+            </div>
+        `;
+    } catch (err) {
+        console.error("讀取基本功紀錄失敗：", err);
+        adminBasicSkillsReportContent.innerHTML = "<p style='color: #e74c3c; text-align: center;'>讀取失敗，請檢查網路連線或 Firestore 權限設定。</p>";
+    }
+}
+
+// 綁定老師端日期切換與重新整理按鈕
+if (adminBasicSkillsDate) {
+    adminBasicSkillsDate.addEventListener('change', loadAdminBasicSkillsReport);
+}
+const adminBasicSkillsRefreshBtn = document.getElementById('admin-basic-skills-refresh-btn');
+if (adminBasicSkillsRefreshBtn) {
+    adminBasicSkillsRefreshBtn.addEventListener('click', loadAdminBasicSkillsReport);
+}
+// ==========================================
+// 13-3. 基本功道場：虛擬鍵盤互動邏輯
+// ==========================================
+const mathKeyboard = document.getElementById('practice-math-keyboard');
+if (mathKeyboard) {
+    mathKeyboard.addEventListener('mousedown', (e) => {
+        const btn = e.target.closest('.math-key-btn');
+        if (!btn) return;
+        e.preventDefault(); // 防止輸入框失去焦點
+
+        if (!activePracticeInput || activePracticeInput.disabled) return;
+
+        const val = btn.getAttribute('data-val');
+        const action = btn.getAttribute('data-action');
+        const start = activePracticeInput.selectionStart ?? activePracticeInput.value.length;
+        const end = activePracticeInput.selectionEnd ?? activePracticeInput.value.length;
+        const text = activePracticeInput.value;
+
+        if (val) {
+            activePracticeInput.value = text.slice(0, start) + val + text.slice(end);
+            const newPos = start + val.length;
+            activePracticeInput.setSelectionRange(newPos, newPos);
+        } else if (action === 'backspace') {
+            if (start !== end) {
+                activePracticeInput.value = text.slice(0, start) + text.slice(end);
+                activePracticeInput.setSelectionRange(start, start);
+            } else if (start > 0) {
+                activePracticeInput.value = text.slice(0, start - 1) + text.slice(end);
+                activePracticeInput.setSelectionRange(start - 1, start - 1);
+            }
+        } else if (action === 'clear') {
+            activePracticeInput.value = "";
+        }
+        activePracticeInput.focus();
+    });
+}
+
+// [學生端] 更新練功房右上角的今日統計標籤
+function updateStudentTodayStatsUI() {
+    const badge = document.getElementById('student-today-stats');
+    if (!badge) return;
+
+    if (studentTodayTotal === 0) {
+        badge.innerText = "📊 今日：0 題｜正確率 --%";
+    } else {
+        const rate = Math.round((studentTodayCorrect / studentTodayTotal) * 100);
+        badge.innerText = `📊 今日：${studentTodayTotal} 題｜正確率 ${rate}%`;
+    }
+}
+
+// [學生端] 從 Firestore 讀取「當下單元」今日的題數與答對數
+async function loadStudentTodayBasicStats() {
+    studentTodayTotal = 0;
+    studentTodayCorrect = 0;
+    updateStudentTodayStatsUI();
+
+    if (!currentLoggedInStudent || !currentPracticeTopic) return;
+
+    try {
+        const docId = `${currentLoggedInStudent}_${getLocalDateStr()}`;
+        const snap = await getDoc(doc(db, "basic_skills_records", docId));
+
+        if (snap.exists() && snap.data().topics && snap.data().topics[currentPracticeTopic]) {
+            const stat = snap.data().topics[currentPracticeTopic];
+            studentTodayTotal = stat.total || 0;
+            studentTodayCorrect = stat.correct || 0;
+            updateStudentTodayStatsUI();
+        }
+    } catch (err) {
+        console.error("讀取學生今日練習統計失敗：", err);
+    }
 }

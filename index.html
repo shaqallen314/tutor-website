@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>學測數理專屬家教網</title>
-    <link rel="stylesheet" href="style.css?v=2.1">
+    <link rel="stylesheet" href="style.css?v=2.2">
     <link rel="icon" type="image/png" href="./favicon.png">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
     <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';</script>
@@ -120,6 +120,20 @@
 
                         <div id="admin-flashcard-report-content" style="background: #fff; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
                             <p style="color: #7f8c8d; margin: 0; text-align: center;">請先從上方選擇字卡組以載入學生的診斷紀錄。</p>
+                        </div>
+                    </div>
+                    <!-- ⬇️ 新增：老師端基本功道場紀錄 -->
+                    <div id="admin-basic-skills-report-area" style="display: none; margin-top: 30px; border-top: 2px solid #ecf0f1; padding-top: 20px;">
+                        <h3 style="color: #d35400; margin-top: 0;">🔥 基本功道場練習紀錄</h3>
+                        
+                        <div style="margin-bottom: 15px; background: #fdf2e9; padding: 12px; border-radius: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+                            <label style="font-weight: bold; color: #d35400;">📅 查詢日期：</label>
+                            <input type="date" id="admin-basic-skills-date" style="padding: 8px; border-radius: 6px; border: 1px solid #e67e22; font-family: inherit; font-size: 14px;">
+                            <button id="admin-basic-skills-refresh-btn" class="primary-btn" style="background-color: #e67e22; width: auto; padding: 8px 16px; font-size: 14px;">🔄 重新整理</button>
+                        </div>
+
+                        <div id="admin-basic-skills-report-content" style="background: #fff; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                            <p style="color: #7f8c8d; margin: 0; text-align: center;">正在載入今日練習紀錄...</p>
                         </div>
                     </div>
                 </div>
@@ -302,15 +316,22 @@
                             <button class="grid-btn skill-topic-btn" data-topic="am-gm-inequality">算幾不等式</button>
                             <button class="grid-btn skill-topic-btn" data-topic="polynomial-remainder">多項式求餘式</button>
                             <button class="grid-btn skill-topic-btn" data-topic="cubic-function">三次函數：對稱點與形狀</button>
+                            <button class="grid-btn skill-topic-btn" data-topic="circle-line-extrema">圓與直線：最近與最遠點</button>
                             <!-- 之後可依需求隨時增加新按鈕 -->
                         </div>
                     </div>
 
                     <!-- 狀態 2. 練功房 (預設隱藏) -->
                     <div id="basic-skills-practice-room" style="display: none; background: #fff; padding: 20px; border-radius: 12px; border-top: 5px solid #e67e22; box-shadow: 0 4px 15px rgba(0,0,0,0.05);">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 20px;">
                             <h3 id="practice-topic-title" style="margin: 0; color: #d35400; font-size: 18px;">單元名稱</h3>
-                            <button id="exit-practice-btn" class="primary-btn" style="background-color: #95a5a6; width: auto; padding: 6px 15px; font-size: 14px;">⬅ 退出修練</button>
+                            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                <!-- ⬇️ 新增：今日練習題數與正確率標籤 -->
+                                <span id="student-today-stats" style="background: #fdf2e9; color: #d35400; border: 1px solid #f5cba7; padding: 6px 12px; border-radius: 20px; font-size: 13px; font-weight: bold;">
+                                    📊 今日：0 題｜正確率 --%
+                                </span>
+                                <button id="exit-practice-btn" class="primary-btn" style="background-color: #95a5a6; width: auto; padding: 6px 15px; font-size: 14px;">⬅ 退出修練</button>
+                            </div>
                         </div>
                         
                         <!-- 題目顯示區 -->
@@ -325,6 +346,17 @@
                         <!-- ⬇️ 修改：學生作答區 (改為彈性容器，容納填空骨幹) -->
                         <div id="practice-answer-container" style="text-align: center; margin-bottom: 25px; font-size: 22px; color: #2c3e50; display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px;">
                             <!-- 這裡會由 JS 動態塞入 input 骨幹 -->
+                        </div>
+                        <!-- ⬇️ 新增：數理虛擬鍵盤 -->
+                        <div id="practice-math-keyboard" class="math-keyboard">
+                            <button type="button" class="math-key-btn" data-val="√">√</button>
+                            <button type="button" class="math-key-btn" data-val="/">/</button>
+                            <button type="button" class="math-key-btn" data-val="+">+</button>
+                            <button type="button" class="math-key-btn" data-val="-">−</button>
+                            <button type="button" class="math-key-btn" data-val="(">(</button>
+                            <button type="button" class="math-key-btn" data-val=")">)</button>
+                            <button type="button" class="math-key-btn math-key-action" data-action="backspace">⌫</button>
+                            <button type="button" class="math-key-btn math-key-action" data-action="clear">清空</button>
                         </div>
                         
                         <div style="text-align: center;">
@@ -357,6 +389,6 @@
         <div class="sidebar-item btn-flyout" data-type="基本功">🔥 基本功道場</div>
     </div>
 
-    <script type="module" src="app.js?v=2.0"></script>
+    <script type="module" src="app.js?v=2.2"></script>
 </body>
 </html>
