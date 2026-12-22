@@ -738,3 +738,15 @@ body {
     background: #ecf0f1;
     color: #7f8c8d;
 }
+
+/* 基本功道場：電腦版固定一橫排 4 個單元 */
+#basic-skills-selection .grid-container {
+    grid-template-columns: repeat(4, 1fr);
+}
+
+/* 平板與手機版自動改為一橫排 2 個，避免文字被擠壓 */
+@media (max-width: 768px) {
+    #basic-skills-selection .grid-container {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}

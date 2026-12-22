@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>學測數理專屬家教網</title>
-    <link rel="stylesheet" href="style.css?v=2.2">
+    <link rel="stylesheet" href="style.css?v=2.4">
     <link rel="icon" type="image/png" href="./favicon.png">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
     <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';</script>
@@ -317,6 +317,13 @@
                             <button class="grid-btn skill-topic-btn" data-topic="polynomial-remainder">多項式求餘式</button>
                             <button class="grid-btn skill-topic-btn" data-topic="cubic-function">三次函數：對稱點與形狀</button>
                             <button class="grid-btn skill-topic-btn" data-topic="circle-line-extrema">圓與直線：最近與最遠點</button>
+                            <button class="grid-btn skill-topic-btn" data-topic="point-to-line-dist">平面：點到直線距離</button>
+                            <button class="grid-btn skill-topic-btn" data-topic="binomial-theorem">二項式定理：求係數</button>
+                            <button class="grid-btn skill-topic-btn" data-topic="coterminal-angle">三角：最小正同界角</button>
+                            <button class="grid-btn skill-topic-btn" data-topic="special-trig-values">三角：特殊角函數值</button>
+                            <button class="grid-btn skill-topic-btn" data-topic="trig-angle-transform">三角：角度關係轉換</button>
+                            <button class="grid-btn skill-topic-btn" data-topic="trig-superposition">三角：正餘弦疊合</button>
+                            <button class="grid-btn skill-topic-btn" data-topic="trig-periodic">三角：週期函數特徵</button>
                             <!-- 之後可依需求隨時增加新按鈕 -->
                         </div>
                     </div>
@@ -349,6 +356,7 @@
                         </div>
                         <!-- ⬇️ 新增：數理虛擬鍵盤 -->
                         <div id="practice-math-keyboard" class="math-keyboard">
+                            <button type="button" class="math-key-btn" data-val="π">π</button>
                             <button type="button" class="math-key-btn" data-val="√">√</button>
                             <button type="button" class="math-key-btn" data-val="/">/</button>
                             <button type="button" class="math-key-btn" data-val="+">+</button>
@@ -389,6 +397,6 @@
         <div class="sidebar-item btn-flyout" data-type="基本功">🔥 基本功道場</div>
     </div>
 
-    <script type="module" src="app.js?v=2.2"></script>
+    <script type="module" src="app.js?v=2.3"></script>
 </body>
 </html>

@@ -1921,11 +1921,16 @@ function formatPoly(coeffs) {
     return str || "0";
 }
 
-// ➕ 輔助函式 5：安全計算含分數與根號的數學算式 (支援 2+3√5/5、2+3/√5、(10+3√5)/5 等寫法)
+// ➕ 輔助函式 5：安全計算含分數、根號與 π 的數學算式
 function evalMathExpr(str) {
     if (typeof str !== "string") return NaN;
-    let s = str.replace(/\s+/g, "").replace(/−/g, "-");
+    let s = str.replace(/\s+/g, "").replace(/−/g, "-").replace(/pi/gi, "π");
     if (!s) return NaN;
+
+    // 處理 π 的省略乘號並轉為 Math.PI
+    s = s.replace(/(\d|\))(?=π)/g, "$1*");
+    s = s.replace(/π(?=\d|\(|√)/g, "π*");
+    s = s.replace(/π/g, "Math.PI");
 
     // 將 √12 轉為 Math.sqrt(12)，將 √(12) 轉為 Math.sqrt(12)
     s = s.replace(/√(\d+(\.\d+)?)/g, "Math.sqrt($1)");
@@ -1935,8 +1940,8 @@ function evalMathExpr(str) {
     s = s.replace(/(\d|\))(?=Math\.sqrt|\()/g, "$1*");
     s = s.replace(/(\))(?=\d)/g, "$1*");
 
-    // 白名單安全檢查：移除 Math.sqrt 後只能包含數字與四則運算符號
-    const checkOnly = s.replace(/Math\.sqrt/g, "");
+    // 白名單安全檢查
+    const checkOnly = s.replace(/Math\.sqrt|Math\.PI/g, "");
     if (!/^[0-9+\-*/().]+$/.test(checkOnly)) return NaN;
 
     try {
@@ -1997,6 +2002,73 @@ function answerToKaTeX(ansStr) {
         return ansStr;
     }
 }
+
+// ➕ 輔助函式 8：洗牌袋 (類似音樂播放器隨機播放，全部抽完才重新洗牌，且跨輪不連莊)
+function createShuffleBag(items) {
+    let bag = [];
+    let lastPicked = null;
+
+    const refill = () => {
+        bag = [...items];
+        // Fisher-Yates 洗牌演算法
+        for (let i = bag.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [bag[i], bag[j]] = [bag[j], bag[i]];
+        }
+        // 防止「新一輪第一題 (陣列尾端，因為用 pop 抽)」跟「上一輪最後一題」相同
+        if (lastPicked !== null && bag.length > 1 && bag[bag.length - 1] === lastPicked) {
+            const swapIdx = Math.floor(Math.random() * (bag.length - 1));
+            [bag[bag.length - 1], bag[swapIdx]] = [bag[swapIdx], bag[bag.length - 1]];
+        }
+    };
+
+    return () => {
+        if (bag.length === 0) refill();
+        lastPicked = bag.pop();
+        return lastPicked;
+    };
+}
+
+// 建立「角度關係轉換」的洗牌袋 (11 題一輪，絕不重複)
+const nextTrigTransform = createShuffleBag([
+    { expr: "\\sin(-x)",              ans: "-sin" },
+    { expr: "\\cos(-x)",              ans: "cos"  },
+    { expr: "\\tan(-x)",              ans: "-tan" },
+    { expr: "\\sin(180^\\circ - x)",  ans: "sin"  },
+    { expr: "\\cos(180^\\circ - x)",  ans: "-cos" },
+    { expr: "\\tan(180^\\circ - x)",  ans: "-tan" },
+    { expr: "\\sin(90^\\circ - x)",   ans: "cos"  },
+    { expr: "\\cos(90^\\circ - x)",   ans: "sin"  },
+    { expr: "\\sin(180^\\circ + x)",  ans: "-sin" },
+    { expr: "\\cos(180^\\circ + x)",  ans: "-cos" },
+    { expr: "\\tan(180^\\circ + x)",  ans: "tan"  }
+]);
+
+// 建立「特殊角函數值」的洗牌袋 (48 題一輪，絕不重複)
+const specialTrigTable = {
+    30:  { sin: "1/2",   cos: "√3/2",  tan: "√3/3"  },
+    45:  { sin: "√2/2",  cos: "√2/2",  tan: "1"     },
+    60:  { sin: "√3/2",  cos: "1/2",   tan: "√3"    },
+    90:  { sin: "1",     cos: "0",     tan: "無意義" },
+    120: { sin: "√3/2",  cos: "-1/2",  tan: "-√3"   },
+    135: { sin: "√2/2",  cos: "-√2/2", tan: "-1"    },
+    150: { sin: "1/2",   cos: "-√3/2", tan: "-√3/3" },
+    180: { sin: "0",     cos: "-1",    tan: "0"     },
+    210: { sin: "-1/2",  cos: "-√3/2", tan: "√3/3"  },
+    225: { sin: "-√2/2", cos: "-√2/2", tan: "1"     },
+    240: { sin: "-√3/2", cos: "-1/2",  tan: "√3"    },
+    270: { sin: "-1",    cos: "0",     tan: "無意義" },
+    300: { sin: "-√3/2", cos: "1/2",   tan: "-√3"   },
+    315: { sin: "-√2/2", cos: "√2/2",  tan: "-1"    },
+    330: { sin: "-1/2",  cos: "√3/2",  tan: "-√3/3" },
+    360: { sin: "0",     cos: "1",     tan: "0"     }
+};
+
+const nextSpecialTrig = createShuffleBag(
+    Object.entries(specialTrigTable).flatMap(([deg, vals]) =>
+        ["sin", "cos", "tan"].map(fn => ({ deg, fn, ans: vals[fn] }))
+    )
+);
 
 // 🎯 題型產生器物件庫 (隨機產生數字與標準答案)
 const questionGenerators = {
@@ -2299,7 +2371,6 @@ const questionGenerators = {
             hint: "請先化為標準式 a(x-h)³ + p(x-h) + k，再依 a 與 p 的正負選出圖形。"
         };
     },
-    // 8. 圓與直線：求圓上與直線相距最近或最遠的點 (不限畢氏數，涵蓋相離/相切/相割)
     // 8. 圓與直線：求圓上與直線相距最近或最遠的點座標及距離 (涵蓋相離/相切/相割)
     'circle-line-extrema': () => {
         const gcd = (x, y) => y === 0 ? Math.abs(x) : gcd(y, x % y);
@@ -2349,7 +2420,343 @@ const questionGenerators = {
             answer: [ansX, ansY, ansDist],
             hint: "可用下方虛擬鍵盤輸入根號與分數 (例如: 2+3√5/5 或 3√5/5-2 皆可，相切最近距離為 0)。"
         };
-    }
+    },
+    // 9. 平面：點到直線的距離
+    'point-to-line-dist': () => {
+        const gcd = (x, y) => y === 0 ? Math.abs(x) : gcd(y, x % y);
+
+        // 隨機產生斜直線係數 a, b (互質整數)
+        let a = Math.floor(Math.random() * 6) + 1;                                    // 1 ~ 6
+        let b = (Math.floor(Math.random() * 6) + 1) * (Math.random() < 0.5 ? 1 : -1); // ±1 ~ ±6
+        const g = gcd(a, Math.abs(b));
+        a /= g;
+        b /= g;
+
+        const c = Math.floor(Math.random() * 21) - 10; // -10 ~ 10
+
+        // 隨機產生點 P(x0, y0)，避開點剛好在直線上 (距離為 0)
+        let x0, y0, S;
+        do {
+            x0 = Math.floor(Math.random() * 11) - 5; // -5 ~ 5
+            y0 = Math.floor(Math.random() * 11) - 5;
+            S = a * x0 + b * y0 + c;
+        } while (S === 0);
+
+        const N2 = a * a + b * b;
+        const ansStr = formatRootCoord(0, Math.abs(S), N2);
+
+        // 排版直線一般式
+        const aPart = a === 1 ? "x" : `${a}x`;
+        const bPart = b === 1 ? "+ y" : (b === -1 ? "- y" : (b > 0 ? `+ ${b}y` : `- ${Math.abs(b)}y`));
+        const cPart = c > 0 ? ` + ${c}` : (c < 0 ? ` - ${Math.abs(c)}` : "");
+        const lineStr = `${aPart} ${bPart}${cPart} = 0`;
+
+        return {
+            question: `求點 $P(${x0}, ${y0})$ 到直線 $L: ${lineStr}$ 的距離。`,
+            template: "距離 $d =$ {}",
+            answer: [ansStr],
+            hint: "可用下方虛擬鍵盤輸入根號與分數 (例如: 6√5/5 或 6/√5 皆可)。"
+        };
+    },
+    // 10. 二項式定理：5~15 次展開式求指定次方項係數
+    'binomial-theorem': () => {
+        const nCr = (n, r) => {
+            if (r < 0 || r > n) return 0;
+            r = Math.min(r, n - r);
+            let res = 1;
+            for (let i = 1; i <= r; i++) {
+                res = (res * (n - i + 1)) / i;
+            }
+            return Math.round(res);
+        };
+
+        const n = Math.floor(Math.random() * 11) + 5; // 5 ~ 15 次
+        let a, b, k, ans;
+
+        if (n <= 7) {
+            // 5~7 次：a, b 可同時不為 1，並控制最終係數在手算合理範圍內
+            const aPool = [1, 2, 3];
+            const bPool = [-3, -2, -1, 1, 2, 3];
+            do {
+                a = aPool[Math.floor(Math.random() * aPool.length)];
+                b = bPool[Math.floor(Math.random() * bPool.length)];
+                k = Math.floor(Math.random() * (n - 1)) + 1; // 1 ~ n-1
+                ans = nCr(n, k) * Math.pow(a, k) * Math.pow(b, n - k);
+            } while (Math.abs(ans) > 10000);
+        } else {
+            // 8~15 次：固定其中一項係數為 ±1，避免高次方數字爆炸
+            if (Math.random() < 0.5) {
+                a = [2, 3][Math.floor(Math.random() * 2)];
+                b = Math.random() < 0.5 ? 1 : -1;
+                k = Math.floor(Math.random() * 3) + 1; // 1 ~ 3
+            } else {
+                a = 1;
+                b = [-3, -2, 2, 3][Math.floor(Math.random() * 4)];
+                const r = Math.floor(Math.random() * 3) + 1; // b 的次方為 1 ~ 3
+                k = n - r;
+            }
+            ans = nCr(n, k) * Math.pow(a, k) * Math.pow(b, n - k);
+        }
+
+        const aStr = a === 1 ? "x" : `${a}x`;
+        const bStr = b > 0 ? `+ ${b}` : `- ${Math.abs(b)}`;
+        const kStr = k === 1 ? "x" : `x^{${k}}`;
+
+        return {
+            question: `求 $(${aStr} ${bStr})^{${n}}$ 展開式中 $${kStr}$ 項的係數。`,
+            template: `$${kStr}$ 項係數 = {}`,
+            answer: [ans.toString()],
+            hint: "請直接輸入整數係數，若為負數請加上負號 (例如: -420)。"
+        };
+    },
+    // 11. 三角：最小正同界角 (正負整數角)
+    'coterminal-angle': () => {
+        const ans = Math.floor(Math.random() * 359) + 1; // 1 ~ 359 (避開 0 與 360 爭議)
+        const kPool = [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6];
+        const k = kPool[Math.floor(Math.random() * kPool.length)];
+        const theta = ans + 360 * k;
+
+        return {
+            question: `求 $${theta}^\\circ$ 的最小正同界角。`,
+            template: "最小正同界角 = {} °",
+            answer: [ans.toString()],
+            hint: "請輸入 1 到 359 之間的整數（不需輸入度數符號）。"
+        };
+    },
+    // 12. 三角：特殊角 (30° ~ 360°) sin, cos, tan 函數值 (洗牌袋亂序流轉)
+    'special-trig-values': () => {
+        const { deg, fn, ans } = nextSpecialTrig();
+
+        return {
+            question: `求 $\\${fn} ${deg}^\\circ$ 的值。`,
+            template: `$\\${fn} ${deg}^\\circ =$ {}`,
+            answer: [ans],
+            hint: "可用下方虛擬鍵盤輸入根號與分數 (例如: -√3/2)。若該函數值不存在，請直接輸入「無意義」。"
+        };
+    },
+    // 13. 三角：特殊角度關係轉換 (洗牌袋亂序流轉)
+    'trig-angle-transform': () => {
+        const picked = nextTrigTransform(); // 從洗牌袋抽下一題
+
+        const renderMathBtn = (latex) =>
+            `<span style="font-size: 20px; padding: 6px 0;">${katex.renderToString(latex, { throwOnError: false })}</span>`;
+
+        const choices = [
+            { value: "sin",  label: "", svg: renderMathBtn("\\sin x")  },
+            { value: "-sin", label: "", svg: renderMathBtn("-\\sin x") },
+            { value: "cos",  label: "", svg: renderMathBtn("\\cos x")  },
+            { value: "-cos", label: "", svg: renderMathBtn("-\\cos x") },
+            { value: "tan",  label: "", svg: renderMathBtn("\\tan x")  },
+            { value: "-tan", label: "", svg: renderMathBtn("-\\tan x") }
+        ];
+
+        return {
+            question: `請將 $${picked.expr}$ 化簡為以 $x$ 表示的三角函數。`,
+            template: "",
+            answer: [],
+            choices: choices,
+            choiceAnswer: picked.ans,
+            hint: "提示：可利用單位圓的對稱性（對 x 軸、y 軸、y=x 鏡射或旋轉 180°）判斷正負與函數名稱。"
+        };
+    },
+    // 14. 三角：正餘弦疊合 (弧度制，隨機要求疊合為 R sin(x + θ) 或 R cos(x + θ))
+    'trig-superposition': () => {
+        const gcd = (x, y) => y === 0 ? Math.abs(x) : gcd(y, x % y);
+
+        // 將度數轉為最簡 π 分數字串 (例如 150 -> "5π/6")
+        const degToPiStr = (deg) => {
+            if (deg === 0) return "0";
+            const g = gcd(deg, 180);
+            const num = deg / g;
+            const den = 180 / g;
+            const numPart = num === 1 ? "π" : `${num}π`;
+            return den === 1 ? numPart : `${numPart}/${den}`;
+        };
+
+        // 12 種非軸上特殊角對應的 (a sin x + b cos x) 係數結構
+        const cases = [
+            { phi: 30,  aSign:  1, aRoot3: true,  bSign:  1, bRoot3: false, isRoot2: false },
+            { phi: 45,  aSign:  1, aRoot3: false, bSign:  1, bRoot3: false, isRoot2: true  },
+            { phi: 60,  aSign:  1, aRoot3: false, bSign:  1, bRoot3: true,  isRoot2: false },
+            { phi: 120, aSign: -1, aRoot3: false, bSign:  1, bRoot3: true,  isRoot2: false },
+            { phi: 135, aSign: -1, aRoot3: false, bSign:  1, bRoot3: false, isRoot2: true  },
+            { phi: 150, aSign: -1, aRoot3: true,  bSign:  1, bRoot3: false, isRoot2: false },
+            { phi: 210, aSign: -1, aRoot3: true,  bSign: -1, bRoot3: false, isRoot2: false },
+            { phi: 225, aSign: -1, aRoot3: false, bSign: -1, bRoot3: false, isRoot2: true  },
+            { phi: 240, aSign: -1, aRoot3: false, bSign: -1, bRoot3: true,  isRoot2: false },
+            { phi: 300, aSign:  1, aRoot3: false, bSign: -1, bRoot3: true,  isRoot2: false },
+            { phi: 315, aSign:  1, aRoot3: false, bSign: -1, bRoot3: false, isRoot2: true  },
+            { phi: 330, aSign:  1, aRoot3: true,  bSign: -1, bRoot3: false, isRoot2: false }
+        ];
+
+        const picked = cases[Math.floor(Math.random() * cases.length)];
+        const k = Math.floor(Math.random() * 3) + 1; // 縮放倍率 1 ~ 3
+        const targetFn = Math.random() < 0.5 ? "sin" : "cos";
+
+        // 格式化單一項係數
+        const formatTerm = (sign, isRoot3, fnLatex, isFirst) => {
+            const signStr = sign > 0 ? (isFirst ? "" : " + ") : (isFirst ? "-" : " - ");
+            let magStr = "";
+            if (isRoot3) {
+                magStr = k === 1 ? "\\sqrt{3}" : `${k}\\sqrt{3}`;
+            } else {
+                magStr = k === 1 ? "" : `${k}`;
+            }
+            return `${signStr}${magStr}${fnLatex}`;
+        };
+
+        const exprStr =
+            formatTerm(picked.aSign, picked.aRoot3, "\\sin x", true) +
+            formatTerm(picked.bSign, picked.bRoot3, "\\cos x", false);
+
+        // 計算振幅 R 與弧度相角 θ (0 < θ < 2π)
+        const ansR = picked.isRoot2 ? (k === 1 ? "√2" : `${k}√2`) : `${2 * k}`;
+        const ansThetaDeg = targetFn === "sin"
+            ? picked.phi
+            : (picked.phi - 90 + 360) % 360;
+        const ansThetaRad = degToPiStr(ansThetaDeg);
+
+        return {
+            question: `請將 $f(x) = ${exprStr}$ 疊合為 $R\\${targetFn}(x + \\theta)$ 的形式（其中 $R > 0$，且 $0 < \\theta < 2\\pi$）。`,
+            template: `$f(x) =$ {} $\\${targetFn}(x +$ {} $)$`,
+            answer: [ansR, ansThetaRad],
+            hint: "可用下方虛擬鍵盤輸入根號、π 與分數 (例如: 2√2、5π/6)。"
+        };
+    },
+    // 15. 三角：週期函數 f(x) = A sin/cos(ωx + b) + k (弧度制)
+    'trig-periodic': () => {
+        const gcd = (x, y) => y === 0 ? Math.abs(x) : gcd(y, x % y);
+
+        // 將 (num/den)π 格式化為「標準答案字串」(如 "2π/3", "π", "0")
+        const formatPiAns = (num, den) => {
+            if (num === 0) return "0";
+            const sign = num * den < 0 ? "-" : "";
+            num = Math.abs(num);
+            den = Math.abs(den);
+            const g = gcd(num, den);
+            num /= g;
+            den /= g;
+            const numPart = num === 1 ? "π" : `${num}π`;
+            return den === 1 ? `${sign}${numPart}` : `${sign}${numPart}/${den}`;
+        };
+
+        // 將 (num/den)π 格式化為「LaTeX 字串」(如 "\frac{2\pi}{3}", "\pi", "0")
+        const formatPiLatex = (num, den) => {
+            if (num === 0) return "0";
+            const sign = num * den < 0 ? "-" : "";
+            num = Math.abs(num);
+            den = Math.abs(den);
+            const g = gcd(num, den);
+            num /= g;
+            den /= g;
+            const numPart = num === 1 ? "\\pi" : `${num}\\pi`;
+            return den === 1 ? `${sign}${numPart}` : `${sign}\\frac{${numPart}}{${den}}`;
+        };
+
+        const subType = Math.floor(Math.random() * 3); // 0: 振幅與週期, 1: 最大與最小值, 2: 指定範圍內極值發生的 x
+        const fn = Math.random() < 0.5 ? "sin" : "cos";
+
+        const aPool = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5];
+        const A = aPool[Math.floor(Math.random() * aPool.length)];
+        const k = Math.floor(Math.random() * 11) - 5;
+
+        // b 以 π 的分數倍表示
+        const bPool = [
+            { num: -1, den: 2 }, // -π/2
+            { num: -1, den: 3 }, // -π/3
+            { num: -1, den: 4 }, // -π/4
+            { num: -1, den: 6 }, // -π/6
+            { num:  0, den: 1 }, // 0
+            { num:  1, den: 6 }, // π/6
+            { num:  1, den: 4 }, // π/4
+            { num:  1, den: 3 }, // π/3
+            { num:  1, den: 2 }  // π/2
+        ];
+        const bObj = bPool[Math.floor(Math.random() * bPool.length)];
+
+        // ω 設定：題型 2 固定為正整數 1, 2, 3；其餘可含負數與 1/2
+        const wPool = subType === 2
+            ? [
+                { num: 1, den: 1, tex: "x" },
+                { num: 2, den: 1, tex: "2x" },
+                { num: 3, den: 1, tex: "3x" }
+              ]
+            : [
+                { num:  1, den: 1, tex: "x" },
+                { num: -1, den: 1, tex: "-x" },
+                { num:  2, den: 1, tex: "2x" },
+                { num: -2, den: 1, tex: "-2x" },
+                { num:  3, den: 1, tex: "3x" },
+                { num:  4, den: 1, tex: "4x" },
+                { num:  1, den: 2, tex: "\\frac{1}{2}x" },
+                { num: -1, den: 2, tex: "-\\frac{1}{2}x" }
+              ];
+        const wObj = wPool[Math.floor(Math.random() * wPool.length)];
+
+        // 組合函數排版 f(x) = A fn(ωx + b) + k
+        const aStr = A === 1 ? "" : (A === -1 ? "-" : `${A}`);
+        let bStr = "";
+        if (bObj.num > 0) bStr = ` + ${formatPiLatex(bObj.num, bObj.den)}`;
+        else if (bObj.num < 0) bStr = ` - ${formatPiLatex(Math.abs(bObj.num), bObj.den)}`;
+        const kStr = k > 0 ? ` + ${k}` : (k < 0 ? ` - ${Math.abs(k)}` : "");
+        const funcStr = `f(x) = ${aStr}\\${fn}\\left(${wObj.tex}${bStr}\\right)${kStr}`;
+
+        const amplitude = Math.abs(A);
+        const periodNum = 2 * wObj.den;
+        const periodDen = Math.abs(wObj.num);
+
+        // 【題型 0】求振幅與週期
+        if (subType === 0) {
+            return {
+                question: `已知週期函數 $${funcStr}$，求其振幅與週期。`,
+                template: "振幅 = {} ，週期 = {}",
+                answer: [amplitude.toString(), formatPiAns(periodNum, periodDen)],
+                hint: "振幅與週期皆為正數，週期可用下方虛擬鍵盤輸入 π 與分數 (例如: 2π/3)。"
+            };
+        }
+
+        // 【題型 1】求最大值與最小值
+        if (subType === 1) {
+            const maxVal = amplitude + k;
+            const minVal = -amplitude + k;
+            return {
+                question: `已知週期函數 $${funcStr}$，求其最大值與最小值。`,
+                template: "最大值 = {} ，最小值 = {}",
+                answer: [maxVal.toString(), minVal.toString()],
+                hint: "請直接輸入整數，注意 A 的正負號與常數項 k 的平移。"
+            };
+        }
+
+        // 【題型 2】在 0 <= x < T 範圍內，求最大值或最小值發生時的 x
+        const askMax = Math.random() < 0.5;
+        const targetLabel = askMax ? "最大值" : "最小值";
+        const needPlusOne = (askMax && A > 0) || (!askMax && A < 0);
+
+        let tNum, tDen;
+        if (fn === "sin") {
+            tNum = needPlusOne ? 1 : 3;
+            tDen = 2; // π/2 或 3π/2
+        } else {
+            tNum = needPlusOne ? 0 : 1;
+            tDen = 1; // 0 或 π
+        }
+
+        // 解 ωx + b = t (mod 2π)，以分數精確運算並正規化至 [0, T)
+        const xNum = tNum * bObj.den - bObj.num * tDen;
+        const xDen = tDen * bObj.den * wObj.num;
+        const tUnits = 2 * tDen * bObj.den; // 一個週期 T 在分母 xDen 下的分子單位數
+        const normNum = ((xNum % tUnits) + tUnits) % tUnits;
+
+        const periodLatex = formatPiLatex(periodNum, periodDen);
+
+        return {
+            question: `已知週期函數 $${funcStr}$，在 $0 \\le x < ${periodLatex}$ 的範圍內，當 $x$ 為何值時，$f(x)$ 有<strong>${targetLabel}</strong>？`,
+            template: "$x =$ {}",
+            answer: [formatPiAns(normNum, xDen)],
+            hint: "可用下方虛擬鍵盤輸入 π 與分數 (例如: π/4 或 5π/12，若為 0 直接填 0)。"
+        };
+    },
+
 };
 
 // 單元名稱對照表 (對應按鈕 data-topic)
@@ -2361,7 +2768,14 @@ const topicNames = {
     'am-gm-inequality': "算幾不等式",
     'polynomial-remainder': "多項式求餘式",
     'cubic-function': "三次函數：對稱點與形狀",
-    'circle-line-extrema': "圓與直線：求最近/最遠點"
+    'circle-line-extrema': "圓與直線：求最近/最遠點",
+    'point-to-line-dist': "平面：點到直線距離",
+    'binomial-theorem': "二項式定理：求係數",
+    'coterminal-angle': "三角：最小正同界角",
+    'special-trig-values': "三角：特殊角 sin/cos/tan",
+    'trig-angle-transform': "三角：特殊角度關係轉換",
+    'trig-superposition': "三角：正餘弦疊合",
+    'trig-periodic': "三角：週期函數"
 };
 
 // 🎮 事件：點擊單元按鈕，進入練功房
@@ -2487,7 +2901,6 @@ if (practiceSubmitBtn) {
         const isAllCorrect = isInputsCorrect && isChoiceCorrect;
         // ➕ 寫入該學生今日的基本功練習紀錄
         recordBasicSkillAttempt(currentPracticeTopic, isAllCorrect);
-        recordBasicSkillAttempt(currentPracticeTopic, isAllCorrect);
         // ➕ 即時更新右上角統計數字
         studentTodayTotal++;
         if (isAllCorrect) studentTodayCorrect++;
@@ -2516,8 +2929,10 @@ if (practiceSubmitBtn) {
             practiceFeedbackArea.style.backgroundColor = "#fadbd8";
             practiceFeedbackText.style.color = "#c0392b";
             const correctHtml = currentPracticeAnswer.map(ans => answerToKaTeX(ans)).join(" , ");
-            const extraNote = currentPracticeChoiceAnswer ? "（正確圖形已用綠色框標示）" : "";
-            practiceFeedbackText.innerHTML = `❌ 答錯囉！<br><span style="font-size:18px; font-weight:normal; color:#2c3e50; display:block; margin-top:12px;">正確數值依序是：${correctHtml} ${extraNote}</span>`;
+            const detailMsg = currentPracticeAnswer.length > 0
+             ? `正確數值依序是：${correctHtml} ${currentPracticeChoiceAnswer ? "（正確選項已用綠色框標示）" : ""}`
+                : "正確答案已用綠色框標示";
+            practiceFeedbackText.innerHTML = `❌ 答錯囉！<br><span style="font-size:18px; font-weight:normal; color:#2c3e50; display:block; margin-top:12px;">${detailMsg}</span>`;
         }
     });
     
@@ -2558,9 +2973,9 @@ function getLocalDateStr() {
 async function recordBasicSkillAttempt(topicKey, isCorrect) {
     // 若老師正在使用「模擬學生視角」測試題目，不寫入資料庫以免汙染學生真實成績
     const exitSimBtn = document.getElementById('exit-simulation-btn');
-    //if (isAdmin || !currentLoggedInStudent || (exitSimBtn && exitSimBtn.style.display === 'block')) {
-    //    return;
-    //}
+    if (isAdmin || !currentLoggedInStudent || (exitSimBtn && exitSimBtn.style.display === 'block')) {
+        return;
+    }
 
     try {
         const todayStr = getLocalDateStr();
